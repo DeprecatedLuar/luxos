@@ -402,3 +402,72 @@ func TestSettings_UserSubmoduleOptionsAreAProblem(t *testing.T) {
 		t.Error("a settings file was written for a user's module")
 	}
 }
+
+func machineSettingsHost(t *testing.T) (*Host, Module) {
+	t.Helper()
+	h := settingsHost(t, map[string]string{
+		"laptop/default.nix": optionsDefault,
+		"laptop/options.nix": laptopOptions,
+	}, "laptop")
+	h.MachineDir = filepath.Join(t.TempDir(), "machine1")
+	if err := os.MkdirAll(h.MachineDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := h.Find("laptop")
+	if !ok {
+		t.Fatal("laptop not found")
+	}
+	return h, m
+}
+
+func TestSyncUnitSettings_MachineStartsFromHostFile(t *testing.T) {
+	skipIfNoNix(t)
+	h, m := machineSettingsHost(t)
+	mustWriteFile(t, filepath.Join(h.HostDir, "settings", "laptop.nix"), "{\n  laptop.limit = 10;\n  laptop.mode = \"eco\";\n}\n")
+
+	file, rep, err := SyncUnitSettings(h, m, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(h.MachineDir, "settings", "laptop.nix"); file != want {
+		t.Errorf("file = %s, want %s", file, want)
+	}
+	if !reflect.DeepEqual(rep.Created, []string{file}) {
+		t.Errorf("Created = %v", rep.Created)
+	}
+	if got := readString(t, file); !strings.Contains(got, "laptop.limit = 10;") || !strings.Contains(got, `laptop.mode = "eco";`) {
+		t.Errorf("machine file lost the host values: %q", got)
+	}
+}
+
+func TestSyncUnitSettings_MachineWithoutHostFileUsesDefaults(t *testing.T) {
+	skipIfNoNix(t)
+	h, m := machineSettingsHost(t)
+
+	file, _, err := SyncUnitSettings(h, m, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := readString(t, file), "{\n  laptop.limit = 80;\n  laptop.mode = \"balanced\";\n}\n"; got != want {
+		t.Errorf("file = %q, want %q", got, want)
+	}
+}
+
+func TestSyncUnitSettings_MachineFileKept(t *testing.T) {
+	skipIfNoNix(t)
+	h, m := machineSettingsHost(t)
+	mustWriteFile(t, filepath.Join(h.HostDir, "settings", "laptop.nix"), "{\n  laptop.limit = 10;\n  laptop.mode = \"eco\";\n}\n")
+	machineFile := filepath.Join(h.MachineDir, "settings", "laptop.nix")
+	mustWriteFile(t, machineFile, "{\n  laptop.limit = 99;\n  laptop.mode = \"fast\";\n}\n")
+
+	_, rep, err := SyncUnitSettings(h, m, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Created) != 0 {
+		t.Errorf("Created = %v, want none", rep.Created)
+	}
+	if got := readString(t, machineFile); !strings.Contains(got, "laptop.limit = 99;") {
+		t.Errorf("existing machine file overwritten: %q", got)
+	}
+}

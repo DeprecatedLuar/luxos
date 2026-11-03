@@ -19,6 +19,9 @@ const (
 	sudoUserEnv      = "SUDO_USER"
 	homeEnv          = "HOME"
 	xdgConfigHomeEnv = "XDG_CONFIG_HOME"
+	xdgRuntimeEnv    = "XDG_RUNTIME_DIR"
+
+	editRel = "luxos/edit"
 
 	configDirName   = "luxos"
 	backupDirName   = "your-old-nixos-config-is-here"
@@ -55,6 +58,7 @@ type Paths struct {
 	RunningSelections string // the running generation's copy of modules/host/default.nix and modules/machine/default.nix
 	NewStage          string // /etc/.nixos-luxos-new, where rebuild builds a stage before promoting it to Staging
 	OldStage          string // /etc/.nixos-luxos-old, Staging while a promotion swaps it out
+	Edit              string // $XDG_RUNTIME_DIR/luxos/edit, where the editor's scratch files live; empty when $XDG_RUNTIME_DIR is unset
 }
 
 func Resolve() (Paths, error) {
@@ -78,7 +82,13 @@ func Resolve() (Paths, error) {
 		backup = filepath.Join(u.HomeDir, backupDirName)
 	}
 
+	edit := ""
+	if runtime := os.Getenv(xdgRuntimeEnv); runtime != "" {
+		edit = filepath.Join(runtime, editRel)
+	}
+
 	return Paths{
+		Edit:              edit,
 		Home:              u.HomeDir,
 		User:              u.Username,
 		SudoUser:          sudoUser,

@@ -204,20 +204,48 @@ func SyncSettings(h *Host) (SettingsReport, error) {
 }
 
 // SyncUnitSettings syncs the settings file of m, selected or not, and returns
-// its path: the machine's when toMachine, otherwise the one in effect.
+// its path: the machine's when toMachine, otherwise the one in effect. A
+// machine file that does not exist yet starts as a copy of the file in
+// effect, when there is one, so binding to the computer keeps its values.
 func SyncUnitSettings(h *Host, m Module, toMachine bool) (string, SettingsReport, error) {
 	if _, ok := optionsOf(m); !ok {
 		return "", SettingsReport{}, fmt.Errorf("module '%s' has no settings", m.Name)
 	}
 	fileOf := h.SettingsFile
+	var seeded []string
 	if toMachine {
 		if h.MachineDir == "" {
 			return "", SettingsReport{}, errors.New("no machine folder: run luxos rebuild build first")
 		}
-		fileOf = func(Module) string { return config.SettingsPath(h.MachineDir, m.Name) }
+		machineFile := config.SettingsPath(h.MachineDir, m.Name)
+		fileOf = func(Module) string { return machineFile }
+		created, err := seedMachineSettings(machineFile, h.SettingsFile(m))
+		if err != nil {
+			return "", SettingsReport{}, err
+		}
+		if created {
+			seeded = append(seeded, machineFile)
+		}
 	}
 	rep, err := syncSettings(h, []Module{m}, fileOf)
+	rep.Created = append(seeded, rep.Created...)
 	return fileOf(m), rep, err
+}
+
+// seedMachineSettings writes machineFile as a copy of inEffect when
+// machineFile is missing and inEffect is another existing file.
+func seedMachineSettings(machineFile, inEffect string) (created bool, err error) {
+	if inEffect == machineFile || isFile(machineFile) || !isFile(inEffect) {
+		return false, nil
+	}
+	data, err := os.ReadFile(inEffect)
+	if err != nil {
+		return false, err
+	}
+	if err := config.MkdirAll(filepath.Dir(machineFile)); err != nil {
+		return false, err
+	}
+	return config.CreateFile(machineFile, data)
 }
 
 func syncSettings(h *Host, ms []Module, fileOf func(Module) string) (SettingsReport, error) {

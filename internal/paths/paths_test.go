@@ -162,3 +162,28 @@ func TestResolve_BackupEnvOverride(t *testing.T) {
 		t.Fatalf("Backup = %q, want %q", p.Backup, override)
 	}
 }
+
+func TestResolve_EditUnderRuntimeDir(t *testing.T) {
+	runtime := t.TempDir()
+	t.Setenv(xdgRuntimeEnv, runtime)
+
+	p, err := Resolve()
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if want := filepath.Join(runtime, editRel); p.Edit != want {
+		t.Fatalf("Edit = %q, want %q", p.Edit, want)
+	}
+}
+
+func TestResolve_EditEmptyWithoutRuntimeDir(t *testing.T) {
+	t.Setenv(xdgRuntimeEnv, "")
+
+	p, err := Resolve()
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if p.Edit != "" {
+		t.Fatalf("Edit = %q, want empty", p.Edit)
+	}
+}

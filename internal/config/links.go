@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Link names at CONFIG_DIR and at the root of modules/.
@@ -11,6 +12,28 @@ const (
 	HostLinkName    = "host"
 	MachineLinkName = "machine"
 )
+
+// RelPath is path relative to configDir, with hostDir and machineDir written
+// as their links at configDir. machineDir "" is skipped. A path outside all
+// three is an error.
+func RelPath(configDir, hostDir, machineDir, path string) (string, error) {
+	roots := []struct{ dir, link string }{
+		{machineDir, MachineLinkName},
+		{hostDir, HostLinkName},
+		{configDir, ""},
+	}
+	for _, r := range roots {
+		if r.dir == "" {
+			continue
+		}
+		rel, err := filepath.Rel(r.dir, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		return filepath.Join(r.link, rel), nil
+	}
+	return "", fmt.Errorf("%s is outside %s", path, configDir)
+}
 
 // EnsureScopeLinks points modules/host and modules/machine at the scopes'
 // modules folders, and CONFIG_DIR/host and CONFIG_DIR/machine at the

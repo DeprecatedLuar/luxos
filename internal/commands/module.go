@@ -29,7 +29,7 @@ const entrypointName = config.DefaultFile
 // `edit` prefers it over entrypointName for a directory unit that has one.
 const accountFileName = config.AccountFile
 
-const editScratchPattern = "luxos-edit-*.nix"
+const scratchDirMode = 0o700
 
 // moduleSimpleTemplate is the minimal scaffold `module add` writes for a
 // non-user module.
@@ -531,41 +531,54 @@ func moduleList(p paths.Paths, args []string) error {
 
 //──[editing]──────────────────────────────────────────────────────────────
 
-// editScratch writes initial to a scratch .nix file, opens it in $EDITOR,
-// waits for the editor to exit, and returns the result once it parses.
-func editScratch(initial []byte) ([]byte, error) {
+// editScratch writes initial to rel under p.Edit, replacing any leftover,
+// opens it in $EDITOR, waits for the editor to exit, and returns the result
+// once it parses. rel is the path relative to the config root, so the editor
+// shows which file is being edited.
+func editScratch(p paths.Paths, rel string, initial []byte) (edited []byte, err error) {
 	editor := os.Getenv("EDITOR")
 	if editor == "" {
 		return nil, fmt.Errorf("$EDITOR is not set")
 	}
+	if p.Edit == "" {
+		return nil, fmt.Errorf("$XDG_RUNTIME_DIR is not set")
+	}
 
-	var edited []byte
-	err := nix.WithTemp(editScratchPattern, initial, func(path string) error {
-		if err := shell.Run(shell.Cmd{Bin: editor, Args: []string{path}}); err != nil {
-			return fmt.Errorf("$EDITOR exited with error: %w", err)
-		}
-		var err error
-		if edited, err = os.ReadFile(path); err != nil {
-			return err
-		}
-		if _, err := nix.Parse(path); err != nil {
-			return fmt.Errorf("edited file would fail to parse: %w", err)
-		}
-		return nil
-	})
-	return edited, err
+	scratch := filepath.Join(p.Edit, rel)
+	if err := os.MkdirAll(filepath.Dir(scratch), scratchDirMode); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(scratch, initial, 0o600); err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.Remove(scratch)) }()
+
+	if err := shell.Run(shell.Cmd{Bin: editor, Args: []string{scratch}}); err != nil {
+		return nil, fmt.Errorf("$EDITOR exited with error: %w", err)
+	}
+	if edited, err = os.ReadFile(scratch); err != nil {
+		return nil, err
+	}
+	if _, err := nix.Parse(scratch); err != nil {
+		return nil, fmt.Errorf("edited file would fail to parse: %w", err)
+	}
+	return edited, nil
 }
 
 // editNixFileInPlace opens path's current content in $EDITOR via editScratch,
 // then writes back in place (never rename) so ownership and mode survive
 // running as root. A no-op edit leaves path untouched.
-func editNixFileInPlace(path string) error {
+func editNixFileInPlace(p paths.Paths, h *modules.Host, path string) error {
+	rel, err := config.RelPath(p.Config, h.HostDir, h.MachineDir, path)
+	if err != nil {
+		return err
+	}
 	original, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 
-	edited, err := editScratch(original)
+	edited, err := editScratch(p, rel, original)
 	if err != nil {
 		return err
 	}
@@ -633,11 +646,16 @@ func moduleAdd(p paths.Paths, args []string) error {
 			return err
 		}
 	} else {
-		edited, err := editScratch([]byte(moduleSimpleTemplate))
+		file := filepath.Join(p.Modules, target+".nix")
+		rel, err := config.RelPath(p.Config, h.HostDir, h.MachineDir, file)
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(p.Modules, target+".nix"), edited, 0644); err != nil {
+		edited, err := editScratch(p, rel, []byte(moduleSimpleTemplate))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, edited, 0644); err != nil {
 			return err
 		}
 		ui.Done(os.Stdout, fmt.Sprintf("Created modules/%s.nix", target))
@@ -675,7 +693,7 @@ func moduleEdit(p paths.Paths, args []string) error {
 	if err != nil {
 		return err
 	}
-	return editNixFileInPlace(file)
+	return editNixFileInPlace(p, h, file)
 }
 
 // moduleEditTarget resolves the file `edit` should open for name: the file
@@ -742,8 +760,12 @@ func moduleConfigure(p paths.Paths, args []string) error {
 	if len(rep.Broken) > 0 && !fileExists(file) {
 		return fmt.Errorf("module '%s' breaks the settings rules; fix its %s first", name, modules.OptionsFile)
 	}
-	ui.Text(os.Stdout, fmt.Sprintf("Settings: %s", file))
-	return editNixFileInPlace(file)
+	rel, err := config.RelPath(p.Config, h.HostDir, h.MachineDir, file)
+	if err != nil {
+		return err
+	}
+	ui.Text(os.Stdout, fmt.Sprintf("Settings: %s", rel))
+	return editNixFileInPlace(p, h, file)
 }
 
 func fileExists(path string) bool {

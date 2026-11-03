@@ -75,3 +75,29 @@ func TestEnsureScopeLinksRefusesRealEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestRelPath(t *testing.T) {
+	const cfg, host, machine = "/c", "/c/.local/hosts/h", "/c/.local/machines/m"
+	tests := []struct {
+		name, machine, path, want string
+		wantErr                   bool
+	}{
+		{"host", machine, host + "/settings/laptop.nix", "host/settings/laptop.nix", false},
+		{"machine", machine, machine + "/settings/laptop.nix", "machine/settings/laptop.nix", false},
+		{"shared", machine, cfg + "/modules/devices/laptop/default.nix", "modules/devices/laptop/default.nix", false},
+		{"no machine dir", "", host + "/modules/x.nix", "host/modules/x.nix", false},
+		{"outside", machine, "/etc/passwd", "", true},
+		{"sibling prefix", machine, "/c2/x.nix", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := RelPath(cfg, host, tt.machine, tt.path)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

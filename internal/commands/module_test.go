@@ -307,6 +307,7 @@ func TestModuleAddMachineUnit(t *testing.T) {
 	skipIfNoNix(t)
 	p := twoHostScopeFixture(t)
 	t.Setenv("EDITOR", "true")
+	p.Edit = t.TempDir()
 
 	if err := moduleAdd(p, []string{"machine/dgpu"}); err != nil {
 		t.Fatalf("moduleAdd: %v", err)
@@ -927,6 +928,7 @@ func TestModuleAdd_UnderAUserBundleIsAPlainSubmodule(t *testing.T) {
 	skipIfNoNix(t)
 	t.Setenv("EDITOR", "true")
 	p := bundleFixture(t)
+	p.Edit = t.TempDir()
 	if err := moduleAdd(p, []string{bundlePath + "/modules/hjem"}); err != nil {
 		t.Fatalf("moduleAdd: %v", err)
 	}
@@ -1190,5 +1192,32 @@ func TestModuleRenameFolderOntoTakenFolderMovesNothing(t *testing.T) {
 		if _, err := os.Stat(f); err != nil {
 			t.Errorf("%s moved: %v", f, err)
 		}
+	}
+}
+
+func TestModuleEdit_ScratchNamedByConfigRelativePath(t *testing.T) {
+	skipIfNoNix(t)
+	p := twoHostScopeFixture(t)
+	p.Edit = t.TempDir()
+	seen := filepath.Join(t.TempDir(), "seen")
+	script := filepath.Join(t.TempDir(), "editor.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$1\" > "+seen+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("EDITOR", script)
+
+	if err := moduleAdd(p, []string{"machine/dgpu"}); err != nil {
+		t.Fatalf("moduleAdd: %v", err)
+	}
+	got, err := os.ReadFile(seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(p.Edit, "modules", "machine", "dgpu.nix")
+	if strings.TrimSpace(string(got)) != want {
+		t.Errorf("scratch = %q, want %q", got, want)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Errorf("scratch file left behind: %v", err)
 	}
 }
