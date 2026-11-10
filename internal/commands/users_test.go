@@ -103,8 +103,8 @@ func userHost(t *testing.T, selected ...string) *modules.Host {
 func TestCheckPasswords_OnlyBuiltUsers(t *testing.T) {
 	h := userHost(t, "users/ana")
 	err := checkPasswords(ui.NewProgress(io.Discard), mustBuiltUsers(t, h), t.TempDir(), os.Getuid())
-	if err == nil || !strings.Contains(err.Error(), "1 user") {
-		t.Fatalf("err = %v, want one failing user", err)
+	if err == nil || !strings.Contains(err.Error(), "no user can log in") {
+		t.Fatalf("err = %v, want no user can log in", err)
 	}
 	var buf strings.Builder
 	err = checkPasswords(ui.NewProgress(&buf), mustBuiltUsers(t, h), t.TempDir(), os.Getuid())
@@ -135,8 +135,8 @@ func TestCheckPasswords_PulledUser(t *testing.T) {
 	pullAna(t, h)
 	var buf strings.Builder
 	err := checkPasswords(ui.NewProgress(&buf), mustBuiltUsers(t, h), t.TempDir(), os.Getuid())
-	if err == nil || !strings.Contains(err.Error(), "1 user") {
-		t.Fatalf("err = %v, want one failing user", err)
+	if err == nil || !strings.Contains(err.Error(), "no user can log in") {
+		t.Fatalf("err = %v, want no user can log in", err)
 	}
 	if !strings.Contains(buf.String(), "luxos user passwd ana") {
 		t.Errorf("pulled ana not checked: %s", buf.String())
@@ -168,8 +168,8 @@ func TestCheckPasswords_ReportsEveryFailure(t *testing.T) {
 	h := userHost(t, "users/ana", "users/bob")
 	var buf strings.Builder
 	err := checkPasswords(ui.NewProgress(&buf), mustBuiltUsers(t, h), t.TempDir(), os.Getuid())
-	if err == nil || !strings.Contains(err.Error(), "2 user") {
-		t.Fatalf("err = %v, want 2 failing users", err)
+	if err == nil || !strings.Contains(err.Error(), "no user can log in") {
+		t.Fatalf("err = %v, want no user can log in", err)
 	}
 	for _, name := range []string{"ana", "bob"} {
 		if !strings.Contains(buf.String(), "luxos user passwd "+name) {
@@ -178,41 +178,68 @@ func TestCheckPasswords_ReportsEveryFailure(t *testing.T) {
 	}
 }
 
-func TestCheckPasswords_AllPass(t *testing.T) {
+// skipIfNoPasswordTools skips when age, age-keygen or mkpasswd is missing.
+func skipIfNoPasswordTools(t *testing.T) {
+	t.Helper()
 	for _, bin := range []string{"age", "age-keygen", "mkpasswd"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skipf("%s not available", bin)
 		}
 	}
+}
+
+// givePassword writes a password file for the user unit name of h and stores
+// its key in keys.
+func givePassword(t *testing.T, h *modules.Host, keys, name string) {
+	t.Helper()
+	secret, err := password.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := password.PublicKey(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := password.Hash("pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := password.Encrypt(hash, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ := h.Find(name)
+	if err := os.WriteFile(filepath.Join(m.Abs, password.File), enc, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := password.WriteKey(keys, name, secret); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckPasswords_AllPass(t *testing.T) {
+	skipIfNoPasswordTools(t)
 	h := userHost(t, "users/ana", "users/bob")
 	keys := t.TempDir()
 	for _, name := range []string{"ana", "bob"} {
-		secret, err := password.NewKey()
-		if err != nil {
-			t.Fatal(err)
-		}
-		pub, err := password.PublicKey(secret)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hash, err := password.Hash("pw")
-		if err != nil {
-			t.Fatal(err)
-		}
-		enc, err := password.Encrypt(hash, pub)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, _ := h.Find(name)
-		if err := os.WriteFile(filepath.Join(m.Abs, password.File), enc, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := password.WriteKey(keys, name, secret); err != nil {
-			t.Fatal(err)
-		}
+		givePassword(t, h, keys, name)
 	}
 	if err := checkPasswords(ui.NewProgress(io.Discard), mustBuiltUsers(t, h), keys, os.Getuid()); err != nil {
 		t.Errorf("all users pass: %v", err)
+	}
+}
+
+func TestCheckPasswords_OneUserCanLogIn(t *testing.T) {
+	skipIfNoPasswordTools(t)
+	h := userHost(t, "users/ana", "users/bob")
+	keys := t.TempDir()
+	givePassword(t, h, keys, "ana")
+	var buf strings.Builder
+	if err := checkPasswords(ui.NewProgress(&buf), mustBuiltUsers(t, h), keys, os.Getuid()); err != nil {
+		t.Fatalf("ana can log in: %v", err)
+	}
+	if !strings.Contains(buf.String(), "[WARNING]") || !strings.Contains(buf.String(), "luxos user passwd bob") {
+		t.Errorf("output does not warn about bob: %s", buf.String())
 	}
 }
 

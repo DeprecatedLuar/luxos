@@ -35,18 +35,24 @@ func syncUsers(out *ui.Progress, users []modules.Module) error {
 }
 
 // checkPasswords runs the password preflight on users, the user units in the
-// build, and reports every failing user before failing.
+// build. A failing user is a warning; it fails only when no user can log in,
+// reporting every user first.
 func checkPasswords(out *ui.Progress, users []modules.Module, keysDir string, uid int) error {
 	out.Printf("Checking user passwords...\n")
-	failed := 0
+	var failures []error
 	for _, m := range users {
 		if err := password.Check(m.Abs, keysDir, m.Name, uid); err != nil {
-			out.Errf("%s", err)
-			failed++
+			failures = append(failures, err)
 		}
 	}
-	if failed > 0 {
-		return fmt.Errorf("user passwords: %d user(s) cannot log in", failed)
+	if len(failures) > 0 && len(failures) == len(users) {
+		for _, err := range failures {
+			out.Errf("%s", err)
+		}
+		return fmt.Errorf("user passwords: no user can log in")
+	}
+	for _, err := range failures {
+		out.Warnf("%s", err)
 	}
 	return out.Err()
 }
