@@ -51,11 +51,12 @@ $ luxos user <verb> <name>
 - add <name> | Create a user | luxos user add luar --enable
 - passwd <user> | Set a user's password | luxos user passwd luar
 - key list | List keys on this computer | luxos user key list
-- key add <user> | Store a key, typed or piped in; checked against the user's password file | pass show luar-key | luxos user key add luar
+- key add <user> | Store a key, typed or piped in; checked against the user's password file, and never replaces a different stored key without --force | pass show luar-key | luxos user key add luar
 - key get <user> | Print a key | luxos user key get luar
 - key remove <user> | Delete a key | luxos user key remove luar -y
 - --enable | add: enable it too
 - -y, --yes | key remove: skip the confirmation
+- -f, --force | key add: replace a different stored key
 
 ## setup
 $ luxos setup [--config <dir>]

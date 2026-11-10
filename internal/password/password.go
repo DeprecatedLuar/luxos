@@ -25,6 +25,7 @@ const (
 	hashMethod    = "yescrypt"
 	secretPrefix  = "AGE-SECRET-KEY-1"
 	commentPrefix = "#"
+	stdinArg      = "-"
 )
 
 // ErrEmpty is returned for an empty password, which mkpasswd would hash.
@@ -108,5 +109,16 @@ func Seal(hash, secret string) ([]byte, error) {
 // Decrypt reports whether keyFile decrypts file. The plaintext is discarded.
 func Decrypt(file, keyFile string) error {
 	_, err := shell.Output(shell.Cmd{Bin: ageBin, Args: []string{"-d", "-i", keyFile, file}})
+	return err
+}
+
+// DecryptWith reports whether the age identity secret decrypts file, without
+// writing secret anywhere. The plaintext is discarded.
+func DecryptWith(file, secret string) error {
+	_, err := shell.Output(shell.Cmd{
+		Bin:   ageBin,
+		Args:  []string{"-d", "-i", stdinArg, file},
+		Stdin: strings.NewReader(secret + "\n"),
+	})
 	return err
 }

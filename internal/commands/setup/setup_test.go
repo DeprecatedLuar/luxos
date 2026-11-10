@@ -103,7 +103,7 @@ func TestRun_ExtraArgument(t *testing.T) {
 
 func TestStoreKeyArgs_PassConfigDir(t *testing.T) {
 	got := storeKeyArgs("/c", "/bin/luxos", "ana")
-	want := []string{"LUXOS_CONFIG_DIR=/c", "/bin/luxos", "key", "add", "ana"}
+	want := []string{"LUXOS_CONFIG_DIR=/c", "/bin/luxos", "key", "add", "ana", "--force"}
 	if !slices.Equal(got, want) {
 		t.Errorf("args = %q, want %q", got, want)
 	}

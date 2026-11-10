@@ -133,17 +133,16 @@ func TestStoreKey_ChecksPasswordFile(t *testing.T) {
 	if err := config.WriteFile(filepath.Join(unit, password.File), enc); err != nil {
 		t.Fatal(err)
 	}
-	uid := os.Getuid()
 	keyFile := password.KeyPath(p.Keys, testKeyUser)
 
-	err = storeKey(p, testKeyUser, wrong, uid)
+	err = storeKey(p, testKeyUser, wrong, false)
 	if err == nil || !strings.Contains(err.Error(), "does not decrypt") || !strings.Contains(err.Error(), "the key was not stored") {
 		t.Fatalf("wrong key: err = %v", err)
 	}
 	if _, err := os.Stat(keyFile); !os.IsNotExist(err) {
 		t.Errorf("wrong key left on disk: %v", err)
 	}
-	if err := storeKey(p, testKeyUser, right, uid); err != nil {
+	if err := storeKey(p, testKeyUser, right, false); err != nil {
 		t.Fatalf("right key: %v", err)
 	}
 	if _, err := os.Stat(keyFile); err != nil {
@@ -159,11 +158,78 @@ func TestStoreKey_NoUnitStoresUnchecked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := storeKey(p, testKeyUser, secret, os.Getuid()); err != nil {
+	if err := storeKey(p, testKeyUser, secret, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(password.KeyPath(p.Keys, testKeyUser)); err != nil {
 		t.Errorf("key not stored: %v", err)
+	}
+}
+
+func TestStoreKey_DifferentKeyNeedsForce(t *testing.T) {
+	skipIfNoAge(t)
+	root := t.TempDir()
+	p := paths.Paths{Modules: filepath.Join(root, "modules"), Keys: filepath.Join(root, "keys")}
+	old, err := password.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := password.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storeKey(p, testKeyUser, old, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeKey(p, testKeyUser, old, false); err != nil {
+		t.Errorf("same key again: %v", err)
+	}
+	err = storeKey(p, testKeyUser, other, false)
+	if err == nil || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("different key without force: err = %v", err)
+	}
+	if got, _ := password.StoredKey(p.Keys, testKeyUser); got != old {
+		t.Errorf("stored key replaced without force")
+	}
+	if err := storeKey(p, testKeyUser, other, true); err != nil {
+		t.Fatalf("different key with force: %v", err)
+	}
+	if got, _ := password.StoredKey(p.Keys, testKeyUser); got != other {
+		t.Errorf("stored key not replaced with force")
+	}
+}
+
+func TestStoreKey_WrongKeyKeepsStoredKey(t *testing.T) {
+	skipIfNoAge(t)
+	root := t.TempDir()
+	p := paths.Paths{Modules: filepath.Join(root, "modules"), Keys: filepath.Join(root, "keys")}
+	unit := filepath.Join(p.Modules, "users", testKeyUser)
+	if err := config.WriteUser(unit); err != nil {
+		t.Fatal(err)
+	}
+	right, err := password.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong, err := password.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := password.Seal("hash", right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteFile(filepath.Join(unit, password.File), enc); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeKey(p, testKeyUser, right, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := storeKey(p, testKeyUser, wrong, true); err == nil {
+		t.Fatal("wrong key stored")
+	}
+	if got, _ := password.StoredKey(p.Keys, testKeyUser); got != right {
+		t.Errorf("working key lost after a wrong key")
 	}
 }
 

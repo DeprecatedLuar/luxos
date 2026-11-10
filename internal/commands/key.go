@@ -21,6 +21,9 @@ const (
 	keyPrompt    = "Age secret key (AGE-SECRET-KEY-1…): "
 	keyRemoveAsk = "Remove the key of %s from this computer? The account %s is locked at the next boot or rebuild on this computer, and older generations stop accepting that password. [y/N] "
 	keyNotStored = "%w\n  the key was not stored"
+	keyNoDecrypt = "user %s: the key does not decrypt %s: %v"
+	keyExists    = "user %s already has a different key on this computer\n  replace it with: luxos user key add %s --force"
+	keyAddSpec   = "force|f:bool"
 )
 
 var errWantOneUser = errors.New("want exactly one user")
@@ -73,7 +76,11 @@ func oneUser(rest []string) (string, error) {
 }
 
 func keyAdd(p paths.Paths, args []string) error {
-	user, err := oneUser(args)
+	opts, rest, err := shared.Parse(keyAddSpec, args)
+	if err != nil {
+		return err
+	}
+	user, err := oneUser(rest)
 	if err != nil {
 		return err
 	}
@@ -81,34 +88,40 @@ func keyAdd(p paths.Paths, args []string) error {
 	if err != nil {
 		return err
 	}
-	return storeKey(p, user, secret, keyOwnerUID)
+	return storeKey(p, user, secret, opts["force"] != "")
 }
 
 // storeKey stores secret as user's key. When user's unit holds a password
-// file, the key must decrypt it, or it is removed again.
-func storeKey(p paths.Paths, user, secret string, uid int) error {
+// file, the key must decrypt it. A different stored key is replaced only with
+// force. Nothing is written when a check fails.
+func storeKey(p paths.Paths, user, secret string, force bool) error {
 	pub, err := password.PublicKey(secret)
 	if err != nil {
 		return fmt.Errorf("not a valid age key: %w", err)
-	}
-	if err := password.WriteKey(p.Keys, user, secret); err != nil {
-		return err
 	}
 	m, ok, err := findUserUnit(p.Modules, user)
 	if err != nil {
 		return err
 	}
 	if ok {
-		if _, err := os.Stat(filepath.Join(m.Abs, password.File)); err == nil {
-			if checkErr := password.Check(m.Abs, p.Keys, user, uid); checkErr != nil {
-				if rmErr := password.RemoveKey(p.Keys, user); rmErr != nil {
-					checkErr = errors.Join(checkErr, rmErr)
-				}
-				return fmt.Errorf(keyNotStored, checkErr)
+		file := filepath.Join(m.Abs, password.File)
+		if _, err := os.Stat(file); err == nil {
+			if err := password.DecryptWith(file, secret); err != nil {
+				return fmt.Errorf(keyNotStored, fmt.Errorf(keyNoDecrypt, user, file, err))
 			}
 		} else if !os.IsNotExist(err) {
 			return err
 		}
+	}
+	stored, err := password.StoredKey(p.Keys, user)
+	if err != nil && !errors.Is(err, password.ErrNoKey) && !errors.Is(err, password.ErrNotKey) {
+		return err
+	}
+	if err == nil && stored != secret && !force {
+		return fmt.Errorf(keyExists, user, user)
+	}
+	if err := password.WriteKey(p.Keys, user, secret); err != nil {
+		return err
 	}
 	ui.Done(os.Stdout, fmt.Sprintf("stored the key of %s (%s) in %s", user, pub, password.KeyPath(p.Keys, user)))
 	return nil

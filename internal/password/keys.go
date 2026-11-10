@@ -126,6 +126,19 @@ func readSecret(path string) (string, error) {
 	return secret, nil
 }
 
+// StoredKey returns the age identity in user's key file, without the owner and
+// mode checks of ReadKey: ErrNoKey when there is none, ErrNotKey when the file
+// holds no identity.
+func StoredKey(keysDir, user string) (string, error) {
+	path := KeyPath(keysDir, user)
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return "", fmt.Errorf("%s: %w", path, ErrNoKey)
+	} else if err != nil {
+		return "", err
+	}
+	return readSecret(path)
+}
+
 // RemoveKey deletes user's key.
 func RemoveKey(keysDir, user string) error {
 	err := os.Remove(KeyPath(keysDir, user))

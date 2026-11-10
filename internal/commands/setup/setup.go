@@ -140,7 +140,8 @@ func StoreKey(configDir, user, secret string) error {
 }
 
 // storeKeyArgs is the sudo command line for StoreKey; the config directory is
-// set so key add finds the user's unit.
+// set so key add finds the user's unit, and --force replaces a stored key, since
+// the password file was just sealed to the new one.
 func storeKeyArgs(configDir, self, user string) []string {
-	return []string{paths.ConfigDirEnv + "=" + configDir, self, "key", "add", user}
+	return []string{paths.ConfigDirEnv + "=" + configDir, self, "key", "add", user, "--force"}
 }
