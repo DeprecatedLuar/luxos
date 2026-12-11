@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   #──[Gaming Kernel Optimizations]────────────────────────────────────
@@ -33,6 +33,10 @@
     extraPackages = with pkgs; [ icu ];  # Required for .NET games (tModLoader, etc.)
     extraCompatPackages = [ pkgs.proton-ge-bin ];
   };
+
+  # Steam only receives compat tool paths inside its own wrapper; export them session-wide for other launchers
+  environment.sessionVariables.STEAM_EXTRA_COMPAT_TOOLS_PATHS =
+    lib.makeSearchPathOutput "steamcompattool" "" config.programs.steam.extraCompatPackages;
 
   #──[Graphics]──────────────────────────────────────────────────────────────
 
