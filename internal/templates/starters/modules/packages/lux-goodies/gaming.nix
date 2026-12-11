@@ -31,7 +31,7 @@
     remotePlay.openFirewall = true;
     dedicatedServer.openFirewall = true;
     extraPackages = with pkgs; [ icu ];  # Required for .NET games (tModLoader, etc.)
-    extraCompatPackages = [ pkgs.proton-ge-bin ];
+    extraCompatPackages = [ pkgs.unstable.proton-ge-bin ];
   };
 
   # Steam only receives compat tool paths inside its own wrapper; export them session-wide for other launchers
